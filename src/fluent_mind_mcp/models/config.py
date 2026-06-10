@@ -4,7 +4,9 @@ This module provides the FlowiseConfig Pydantic model for validating
 and loading configuration from environment variables.
 """
 
+import json
 import os
+from typing import Any
 from typing import Literal
 
 from dotenv import load_dotenv
@@ -61,6 +63,14 @@ class FlowiseConfig(BaseModel):
         description="Target Flowise version (informational)",
     )
 
+    agentflow_v2_selected_chat_model: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "Optional Flowise chat model node data used for AgentFlow V2 generation. "
+            "Expected shape: {name, inputs, credential?}"
+        ),
+    )
+
     @field_validator("api_url")
     @classmethod
     def validate_http_url(cls, v: HttpUrl) -> HttpUrl:
@@ -106,6 +116,50 @@ class FlowiseConfig(BaseModel):
                 ],
             )
 
+        selected_chat_model_env = os.getenv("FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL")
+        selected_chat_model: dict[str, Any] | None = None
+        if selected_chat_model_env:
+            try:
+                parsed_model = json.loads(selected_chat_model_env)
+            except json.JSONDecodeError:
+                from pydantic_core import ValidationError as CoreValidationError
+
+                raise CoreValidationError.from_exception_data(
+                    "Value error",
+                    [
+                        {
+                            "type": "value_error",
+                            "loc": ("FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL",),
+                            "input": selected_chat_model_env,
+                            "ctx": {
+                                "error": ValueError(
+                                    "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL must be valid JSON"
+                                )
+                            },
+                        }
+                    ],
+                )
+
+            if not isinstance(parsed_model, dict):
+                from pydantic_core import ValidationError as CoreValidationError
+
+                raise CoreValidationError.from_exception_data(
+                    "Value error",
+                    [
+                        {
+                            "type": "value_error",
+                            "loc": ("FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL",),
+                            "input": parsed_model,
+                            "ctx": {
+                                "error": ValueError(
+                                    "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL must decode to an object"
+                                )
+                            },
+                        }
+                    ],
+                )
+            selected_chat_model = parsed_model
+
         return cls(
             api_url=api_url,  # type: ignore[arg-type]
             api_key=os.getenv("FLOWISE_API_KEY"),
@@ -113,6 +167,7 @@ class FlowiseConfig(BaseModel):
             max_connections=int(os.getenv("FLOWISE_MAX_CONNECTIONS", "10")),
             log_level=os.getenv("LOG_LEVEL", "INFO"),  # type: ignore
             flowise_version=os.getenv("FLOWISE_VERSION", "v1.x"),
+            agentflow_v2_selected_chat_model=selected_chat_model,
         )
 
     @property

@@ -42,6 +42,7 @@ def isolate_unit_tests_from_env(request):
             "FLOWISE_API_KEY",
             "FLOWISE_TIMEOUT",
             "FLOWISE_MAX_CONNECTIONS",
+            "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL",
             "LOG_LEVEL",
         ]
 

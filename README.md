@@ -95,8 +95,11 @@ cd ~/work/ai
 git clone <repository-url> fluent-mind-mcp
 cd fluent-mind-mcp
 
+# Create a Python 3.12 virtual environment
+python3.12 -m venv .venv
+
 # Install dependencies
-pip install -e .
+.venv/bin/python -m pip install -e .
 ```
 
 ### Configuration
@@ -109,6 +112,9 @@ FLOWISE_API_URL=http://localhost:3000
 
 # Optional (if Flowise is secured)
 FLOWISE_API_KEY=your_api_key_here
+
+# Required for AgentFlow V2 generation
+FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL={"name":"chatOpenAI","credential":"openAIApi","inputs":{"modelName":"gpt-4o-mini","temperature":"0.2"}}
 
 # Optional (defaults shown)
 FLOWISE_TIMEOUT=60
@@ -123,7 +129,7 @@ LOG_LEVEL=INFO
 Run the MCP server directly:
 
 ```bash
-python -m fluent_mind_mcp.server
+.venv/bin/python -m fluent_mind_mcp.server
 ```
 
 ### 2. Claude Desktop Integration
@@ -136,11 +142,12 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS):
 {
   "mcpServers": {
     "fluent-mind": {
-      "command": "python",
+      "command": "/absolute/path/to/fluent-mind-mcp/.venv/bin/python",
       "args": ["-m", "fluent_mind_mcp.server"],
       "env": {
         "FLOWISE_API_URL": "http://localhost:3000",
-        "FLOWISE_API_KEY": "your_api_key_here"
+        "FLOWISE_API_KEY": "your_api_key_here",
+        "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL": "{\"name\":\"chatOpenAI\",\"credential\":\"openAIApi\",\"inputs\":{\"modelName\":\"gpt-4o-mini\",\"temperature\":\"0.2\"}}"
       }
     }
   }
@@ -148,6 +155,8 @@ Edit `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS):
 ```
 
 **Restart Claude Desktop** (⌘Q then relaunch) for changes to take effect.
+
+`generate_agentflow_v2` also requires the referenced chat model credential to exist inside Flowise.
 
 ### 3. Test the Integration
 
@@ -366,7 +375,9 @@ Generate AgentFlow V2 structure from natural language description.
 {
   "flowData": "{\"nodes\": [...], \"edges\": [...]}",
   "name": "Generated Agent Name",
-  "description": "Generated description"
+  "description": "Original request text",
+  "nodes": [...],
+  "edges": [...]
 }
 ```
 
@@ -495,7 +506,7 @@ npm start
 
 **Solution**:
 1. Verify `claude_desktop_config.json` path is correct
-2. Check `python -m fluent_mind_mcp.server` runs without errors
+2. Check `.venv/bin/python -m fluent_mind_mcp.server` runs without errors
 3. Review Claude Desktop logs: `~/Library/Logs/Claude/mcp*.log`
 
 ### Issue: "Import error: fluent_mind_mcp"
@@ -506,7 +517,7 @@ npm start
 ```bash
 # Reinstall package
 cd ~/work/ai/fluent-mind-mcp
-pip install -e . --force-reinstall
+.venv/bin/python -m pip install -e . --force-reinstall
 ```
 
 ### View Logs
@@ -572,7 +583,7 @@ Built with frustration after discovering existing mcp-flowise tools couldn't act
 
 | Command | Purpose |
 |---------|---------|
-| `python -m fluent_mind_mcp.server` | Start MCP server |
+| `.venv/bin/python -m fluent_mind_mcp.server` | Start MCP server |
 | `pytest tests/` | Run all tests |
 | `pytest --cov=fluent_mind_mcp tests/` | Run tests with coverage |
 | `ruff check src/` | Lint code |

@@ -34,7 +34,14 @@ def config():
         timeout=30,
         max_connections=10,
         log_level="INFO",
-        flowise_version="v1.x"
+        flowise_version="v1.x",
+        agentflow_v2_selected_chat_model={
+            "name": "chatOpenAI",
+            "inputs": {
+                "modelName": "gpt-4o-mini",
+                "temperature": 0.9,
+            },
+        },
     )
 
 
@@ -919,42 +926,26 @@ class TestFlowiseClientGenerateAgentflowV2:
     def sample_generated_agentflow(self) -> Dict[str, Any]:
         """Sample API response from AgentFlow V2 generation endpoint."""
         return {
-            "flowData": json.dumps({
-                "nodes": [
-                    {
-                        "id": "webSearch_0",
-                        "type": "webSearch",
-                        "data": {
-                            "name": "webSearch",
-                            "description": "Search the web for information"
-                        },
-                        "position": {"x": 100.0, "y": 100.0}
+            "nodes": [
+                {
+                    "id": "agentAgentflow_0",
+                    "type": "agentFlow",
+                    "position": {"x": 100.0, "y": 100.0},
+                    "width": 320,
+                    "height": 180,
+                    "data": {
+                        "label": "Agent",
+                        "name": "agentAgentflow",
                     },
-                    {
-                        "id": "summarizer_0",
-                        "type": "summarizer",
-                        "data": {
-                            "name": "summarizer",
-                            "description": "Summarize search results"
-                        },
-                        "position": {"x": 300.0, "y": 100.0}
-                    }
-                ],
-                "edges": [
-                    {
-                        "id": "edge_0",
-                        "source": "webSearch_0",
-                        "target": "summarizer_0"
-                    }
-                ]
-            }),
-            "name": "Research Agent",
-            "description": "Agent that searches web and summarizes findings"
+                }
+            ],
+            "edges": [],
+            "description": "Agent that searches web and summarizes findings",
         }
 
     @respx.mock
     async def test_generate_agentflow_v2_success(self, client, sample_generated_agentflow):
-        """generate_agentflow_v2() returns generated flowData, name, and description on success.
+        """generate_agentflow_v2() returns wrapped flowData and raw nodes/edges on success.
 
         WHY: This is the happy path - verifies that we can successfully generate an AgentFlow V2
         from a natural language description and receive a complete structure ready for creation.
@@ -970,22 +961,27 @@ class TestFlowiseClientGenerateAgentflowV2:
         # Verify we got a dict with expected keys
         assert isinstance(result, dict)
         assert "flowData" in result
+        assert "nodes" in result
+        assert "edges" in result
         assert "name" in result
         assert result["name"] == "Research Agent"
-        assert result["description"] == "Agent that searches web and summarizes findings"
+        assert (
+            result["description"]
+            == "Create a research agent that searches the web and summarizes findings"
+        )
 
         # Verify flowData is valid JSON string containing nodes and edges
         flow_data = json.loads(result["flowData"])
         assert "nodes" in flow_data
         assert "edges" in flow_data
-        assert len(flow_data["nodes"]) == 2
-        assert len(flow_data["edges"]) == 1
+        assert len(flow_data["nodes"]) == 1
+        assert len(flow_data["edges"]) == 0
 
     @respx.mock
     async def test_generate_agentflow_v2_request_body_format(self, client, sample_generated_agentflow):
         """generate_agentflow_v2() sends correctly formatted request body.
 
-        WHY: Verifies that we send the description in the correct format to Flowise.
+        WHY: Verifies that we send the current Flowise request schema to Flowise.
         """
         route = respx.post("http://localhost:3000/api/v1/agentflowv2-generator/generate").mock(
             return_value=httpx.Response(200, json=sample_generated_agentflow)
@@ -999,21 +995,27 @@ class TestFlowiseClientGenerateAgentflowV2:
         request = route.calls.last.request
         request_data = json.loads(request.content)
 
-        assert "description" in request_data
-        assert request_data["description"] == "Create a customer support agent"
+        assert request_data["question"] == "Create a customer support agent"
+        assert request_data["selectedChatModel"] == client.config.agentflow_v2_selected_chat_model
 
     @respx.mock
     async def test_generate_agentflow_v2_minimal_response(self, client):
-        """generate_agentflow_v2() handles response with only required fields.
+        """generate_agentflow_v2() handles response with only required nodes/edges fields.
 
-        WHY: Flowise might return minimal response without description field.
+        WHY: Current Flowise validates the raw response as nodes/edges arrays.
         """
         minimal_response = {
-            "flowData": json.dumps({
-                "nodes": [{"id": "node-1", "type": "llm"}],
-                "edges": []
-            }),
-            "name": "Simple Agent"
+            "nodes": [
+                {
+                    "id": "node-1",
+                    "type": "agentFlow",
+                    "position": {"x": 10.0, "y": 20.0},
+                    "width": 320,
+                    "height": 180,
+                    "data": {"name": "agentAgentflow"},
+                }
+            ],
+            "edges": [],
         }
 
         respx.post("http://localhost:3000/api/v1/agentflowv2-generator/generate").mock(
@@ -1026,8 +1028,25 @@ class TestFlowiseClientGenerateAgentflowV2:
 
         assert result["name"] == "Simple Agent"
         assert "flowData" in result
-        # Description might be None or missing
-        assert result.get("description") is None or "description" not in result
+        assert result["description"] == "Simple agent"
+
+    async def test_generate_agentflow_v2_requires_selected_chat_model_config(self):
+        """generate_agentflow_v2() fails fast when selected chat model config is missing."""
+        config = FlowiseConfig.model_construct(
+            api_url="http://localhost:3000",
+            api_key="test-api-key-12345",
+            timeout=30,
+            max_connections=10,
+            log_level="INFO",
+            flowise_version="v1.x",
+            agentflow_v2_selected_chat_model=None,
+        )
+
+        async with FlowiseClient(config) as client:
+            with pytest.raises(ValidationError) as exc_info:
+                await client.generate_agentflow_v2(description="Create a customer support agent")
+
+        assert "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL" in str(exc_info.value)
 
     @respx.mock
     async def test_generate_agentflow_v2_authentication_error(self, client):
@@ -1058,6 +1077,24 @@ class TestFlowiseClientGenerateAgentflowV2:
             await client.generate_agentflow_v2(
                 description="agent"  # Too short/vague
             )
+
+    @respx.mock
+    async def test_generate_agentflow_v2_embedded_flowise_error(self, client):
+        """generate_agentflow_v2() raises ValidationError for Flowise 200 responses with error payloads."""
+        respx.post("http://localhost:3000/api/v1/agentflowv2-generator/generate").mock(
+            return_value=httpx.Response(
+                200,
+                json={
+                    "error": "Failed to validate response format",
+                    "rawResponse": {"error": "Missing credentials"},
+                },
+            )
+        )
+
+        with pytest.raises(ValidationError) as exc_info:
+            await client.generate_agentflow_v2(description="Create a customer support agent")
+
+        assert "Missing credentials" in str(exc_info.value)
 
     @respx.mock
     async def test_generate_agentflow_v2_connection_error(self, client):
@@ -1127,10 +1164,10 @@ class TestFlowiseClientGenerateAgentflowV2:
 
         result = await client.generate_agentflow_v2(description=long_description)
 
-        assert result["name"] == "Research Agent"
+        assert result["name"] == "Comprehensive Research Agent"
 
         # Verify full description was sent
         assert route.called
         request = route.calls.last.request
         request_data = json.loads(request.content)
-        assert request_data["description"] == long_description
+        assert request_data["question"] == long_description

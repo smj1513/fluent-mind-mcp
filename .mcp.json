@@ -65,11 +65,12 @@
     "fluent-mind": {
       "description": "Flowise chatflow management - list, get, and run chatflows",
       "type": "stdio",
-      "command": "python",
+      "command": "./.venv/bin/python",
       "args": ["-m", "fluent_mind_mcp.server"],
       "env": {
         "FLOWISE_API_URL": "${FLOWISE_API_URL}",
-        "FLOWISE_API_KEY": "${FLOWISE_API_KEY}"
+        "FLOWISE_API_KEY": "${FLOWISE_API_KEY}",
+        "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL": "${FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL}"
       }
     },
     "chrome-devtools": {
