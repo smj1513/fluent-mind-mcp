@@ -5,6 +5,7 @@ to the Flowise API with connection pooling and error handling.
 """
 
 import asyncio
+import json
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
@@ -541,7 +542,8 @@ class FlowiseClient:
 
         WHY: Enables AI assistants to create complex agent workflows from natural
              language, significantly lowering the technical barrier to agent creation.
-             Leverages Flowise's built-in generation capabilities.
+             Adapts the current Flowise API response into this MCP server's existing
+             flowData-based contract.
 
         Args:
             description: Natural language description of desired agent (min 10 chars)
@@ -549,19 +551,31 @@ class FlowiseClient:
         Returns:
             Dictionary containing:
                 - flowData: JSON string with generated nodes and edges structure
-                - name: Generated chatflow name
-                - description: Generated chatflow description (optional)
+                - name: Generated chatflow name suggestion
+                - description: Original natural language description
+                - nodes: Raw Flowise AgentFlow V2 nodes
+                - edges: Raw Flowise AgentFlow V2 edges
 
         Raises:
-            ValidationError: Description too short or invalid
+            ValidationError: Missing selected chat model config or invalid Flowise response
             AuthenticationError: Invalid API key
             ConnectionError: Network/timeout issues
             RateLimitError: Too many requests
         """
+        selected_chat_model = self.config.agentflow_v2_selected_chat_model
+        if not selected_chat_model:
+            raise ValidationError(
+                "AgentFlow V2 generation requires FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL "
+                "to be set to a Flowise chat model JSON object"
+            )
+
         try:
             response = await self._client.post(
                 "/agentflowv2-generator/generate",
-                json={"description": description}
+                json={
+                    "question": description,
+                    "selectedChatModel": selected_chat_model,
+                },
             )
 
             # Flowise returns 200 for successful generation
@@ -569,8 +583,65 @@ class FlowiseClient:
                 self._handle_error(response, "generate_agentflow_v2")
 
             generation_data: dict[str, Any] = response.json()
-            return dict(generation_data)
+            if "error" in generation_data:
+                raw_error = generation_data.get("rawResponse")
+                if isinstance(raw_error, dict) and "error" in raw_error:
+                    error_message = str(raw_error["error"])
+                else:
+                    error_message = str(generation_data["error"])
+                raise ValidationError(
+                    f"Flowise AgentFlow V2 generation failed: {error_message}"
+                )
+
+            nodes = generation_data.get("nodes")
+            edges = generation_data.get("edges")
+            if not isinstance(nodes, list) or not isinstance(edges, list):
+                raise ValidationError(
+                    "Flowise AgentFlow V2 response is missing required nodes/edges arrays"
+                )
+
+            return {
+                "flowData": json.dumps({"nodes": nodes, "edges": edges}),
+                "name": self._infer_agentflow_name(description),
+                "description": description,
+                "nodes": nodes,
+                "edges": edges,
+                "usecases": generation_data.get("usecases"),
+            }
 
         except (httpx.TimeoutException, httpx.ConnectError, httpx.HTTPError, httpx.NetworkError):
             self._handle_http_exceptions("generate_agentflow_v2")
             raise  # This line will never be reached but satisfies mypy
+
+    @staticmethod
+    def _infer_agentflow_name(description: str) -> str:
+        """Infer a usable flow name from a natural-language description."""
+        normalized = " ".join(description.strip().split())
+        lower_normalized = normalized.lower()
+
+        for prefix in ("create ", "build ", "generate ", "make ", "design "):
+            if lower_normalized.startswith(prefix):
+                normalized = normalized[len(prefix):]
+                lower_normalized = normalized.lower()
+                break
+
+        for article in ("a ", "an ", "the "):
+            if lower_normalized.startswith(article):
+                normalized = normalized[len(article):]
+                lower_normalized = normalized.lower()
+                break
+
+        stop_markers = (" that ", " which ", " who ", " to ", " for ", " with ", " using ", ",", ".", ":", ";")
+        cut_index = len(normalized)
+        lower_for_search = normalized.lower()
+        for marker in stop_markers:
+            idx = lower_for_search.find(marker)
+            if idx != -1:
+                cut_index = min(cut_index, idx)
+        candidate = normalized[:cut_index].strip()
+
+        if not candidate:
+            return "Generated AgentFlow"
+
+        words = candidate.split()
+        return " ".join(word.capitalize() if not word.isupper() else word for word in words[:6])

@@ -638,7 +638,9 @@ async def generate_agentflow_v2(description: str) -> dict[str, Any]:
         Dictionary containing:
             - flowData: JSON string with generated nodes and edges structure
             - name: Generated chatflow name suggestion
-            - description: Generated chatflow description (optional)
+            - description: Original request text
+            - nodes: Parsed node list from Flowise response
+            - edges: Parsed edge list from Flowise response
 
     Raises:
         ValidationError: Description too short (<10 chars) or invalid
@@ -653,7 +655,7 @@ async def generate_agentflow_v2(description: str) -> dict[str, Any]:
         result = await generate_agentflow_v2(
             description="Create a research agent that searches the web and summarizes findings"
         )
-        # Returns: {"flowData": "...", "name": "Research Agent", "description": "..."}
+        # Returns: {"flowData": "...", "name": "Research Agent", "description": "...", "nodes": [...], "edges": [...]}
 
         # Create chatflow from generated structure
         chatflow = await create_chatflow(

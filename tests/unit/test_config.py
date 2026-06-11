@@ -22,6 +22,7 @@ class TestFlowiseConfigValidation:
         assert config.timeout == 60
         assert config.max_connections == 10
         assert config.log_level == "INFO"
+        assert config.agentflow_v2_selected_chat_model is None
 
     def test_valid_config_full(self):
         """FlowiseConfig accepts all fields with valid values."""
@@ -31,7 +32,11 @@ class TestFlowiseConfigValidation:
             timeout=120,
             max_connections=20,
             log_level="DEBUG",
-            flowise_version="v1.5.0"
+            flowise_version="v1.5.0",
+            agentflow_v2_selected_chat_model={
+                "name": "chatOpenAI",
+                "inputs": {"modelName": "gpt-4o-mini"},
+            },
         )
 
         assert str(config.api_url) == "https://flowise.example.com/"
@@ -40,6 +45,10 @@ class TestFlowiseConfigValidation:
         assert config.max_connections == 20
         assert config.log_level == "DEBUG"
         assert config.flowise_version == "v1.5.0"
+        assert config.agentflow_v2_selected_chat_model == {
+            "name": "chatOpenAI",
+            "inputs": {"modelName": "gpt-4o-mini"},
+        }
 
     def test_invalid_url_not_http(self):
         """FlowiseConfig rejects non-HTTP/HTTPS URLs."""
@@ -127,6 +136,10 @@ class TestFlowiseConfigFromEnv:
         monkeypatch.setenv("FLOWISE_TIMEOUT", "90")
         monkeypatch.setenv("FLOWISE_MAX_CONNECTIONS", "15")
         monkeypatch.setenv("LOG_LEVEL", "WARNING")
+        monkeypatch.setenv(
+            "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL",
+            '{"name":"chatOpenAI","inputs":{"modelName":"gpt-4o-mini"}}',
+        )
 
         config = FlowiseConfig.from_env()
 
@@ -135,6 +148,10 @@ class TestFlowiseConfigFromEnv:
         assert config.timeout == 90
         assert config.max_connections == 15
         assert config.log_level == "WARNING"
+        assert config.agentflow_v2_selected_chat_model == {
+            "name": "chatOpenAI",
+            "inputs": {"modelName": "gpt-4o-mini"},
+        }
 
     def test_from_env_minimal(self, monkeypatch):
         """FlowiseConfig.from_env() works with only required variables."""
@@ -148,6 +165,7 @@ class TestFlowiseConfigFromEnv:
         assert config.api_key is None
         assert config.timeout == 60  # default
         assert config.max_connections == 10  # default
+        assert config.agentflow_v2_selected_chat_model is None
 
     def test_from_env_missing_required(self, monkeypatch):
         """FlowiseConfig.from_env() raises error when FLOWISE_API_URL is missing."""
@@ -168,6 +186,16 @@ class TestFlowiseConfigFromEnv:
 
         # Error message contains field name in uppercase
         assert "FLOWISE_TIMEOUT" in str(exc_info.value) or "timeout" in str(exc_info.value).lower()
+
+    def test_from_env_invalid_agentflow_selected_chat_model_json(self, monkeypatch):
+        """FlowiseConfig.from_env() rejects invalid AgentFlow V2 selected model JSON."""
+        monkeypatch.setenv("FLOWISE_API_URL", "http://localhost:3000")
+        monkeypatch.setenv("FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL", "{invalid-json}")
+
+        with pytest.raises(ValidationError) as exc_info:
+            FlowiseConfig.from_env()
+
+        assert "FLOWISE_AGENTFLOW_V2_SELECTED_CHAT_MODEL" in str(exc_info.value)
 
 
 @pytest.mark.unit
